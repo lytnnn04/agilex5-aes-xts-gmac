@@ -1,0 +1,9 @@
+export PLATFORM = sky130hd
+export DESIGN_NAME = aes_xts_top_module
+export DESIGN_NICKNAME = xts_gmac
+XTS_CFG := $(dir $(abspath $(DESIGN_CONFIG)))
+XTS_RTL := $(abspath $(XTS_CFG)/../../custom_ip/XTS)
+export VERILOG_FILES = $(addprefix $(XTS_RTL)/,aes_pipeline_cores.v aes_round_transforms.v aes_sbox_logic.v aes_setup_engine.v aes_sub_bytes.v aes_xts_top_module.v auth_pair_buffer.v gf_mult_128.v ghash_core.v)
+export SDC_FILE = $(XTS_CFG)/constraint.sdc
+export CORE_UTILIZATION = 35
+export PLACE_DENSITY = 0.55

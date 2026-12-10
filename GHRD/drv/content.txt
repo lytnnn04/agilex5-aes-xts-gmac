@@ -1,0 +1,57 @@
+ 1. Kiểm tra thuật toán custom đã được đăng ký đúng chưa:
+cat /proc/crypto | grep -A8 "name.*: xtsgmac"
+
+ 2. Khởi tạo ổ đĩa ảo (An toàn với bộ nhớ hệ thống):
+mkdir -p /mnt/ramdisk
+mount -t tmpfs -o remount,size=320M tmpfs /mnt/ramdisk 2>/dev/null || mount -t tmpfs -o size=320M tmpfs /mnt/ramdisk
+rm -f /mnt/ramdisk/vdisk.img
+dd if=/dev/zero of=/mnt/ramdisk/vdisk.img bs=1M count=256 status=none
+losetup -d /dev/loop0 2>/dev/null || true
+losetup -fP /mnt/ramdisk/vdisk.img
+
+ 3. Khởi tạo mã hóa ổ đĩa phần cứng:
+cryptsetup luksFormat --type luks2 \
+    --cipher aes-xtsgmac-plain64 \
+    --key-size 256 \
+    --integrity aead \
+    --pbkdf pbkdf2 \
+    --sector-size 4096 \
+    /dev/loop0
+
+ 4. Mở ánh xạ, tạo hệ thống tệp EXT4 và Mount:
+cryptsetup open /dev/loop0 secure_vdisk --integrity-no-journal
+mkfs.ext4 -F /dev/mapper/secure_vdisk
+mkdir -p /mnt/secure_vdisk
+mount /dev/mapper/secure_vdisk /mnt/secure_vdisk
+
+ 5. Benchmark ghi tuần tự 120MB:
+fio --name=fpga_write --ioengine=libaio --iodepth=16 --rw=write \
+    --bs=128k --size=120M --filename=/mnt/secure_vdisk/test.dat \
+    --direct=1 --group_reporting
+
+ 6. Benchmark đọc tuần tự 120MB:
+echo 3 > /proc/sys/vm/drop_caches
+fio --name=fpga_read --ioengine=libaio --iodepth=16 --rw=read \
+    --bs=128k --size=120M --filename=/mnt/secure_vdisk/test.dat \
+    --direct=1 --group_reporting
+
+ 7. Kịch bản tấn công đọc ngược và ghi đè thanh ghi:
+./attack.sh
+
+ 8. Kịch bản phá hoại 1 sector (Tamper Test):
+dd if=/dev/urandom of=/mnt/ramdisk/vdisk.img bs=1 count=1 seek=50000000 conv=notrunc,fsync status=none
+sync
+echo 3 > /proc/sys/vm/drop_caches
+
+ Kích hoạt lỗi phần cứng GMAC:
+dd if=/dev/mapper/secure_vdisk of=/dev/null bs=1M
+
+ Kiểm tra log báo động từ IP Core:
+dmesg | tail -n 10 | grep -i "INTEGRITY AEAD ERROR"
+
+ 9. DỌN DẸP HỆ THỐNG:
+umount -f /mnt/secure_vdisk 2>/dev/null || true
+cryptsetup close secure_vdisk 2>/dev/null || true
+losetup -d /dev/loop0 2>/dev/null || true
+rm -rf /mnt/ramdisk/*
+echo 3 > /proc/sys/vm/drop_caches
